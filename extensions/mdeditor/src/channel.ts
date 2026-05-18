@@ -7,7 +7,17 @@
 //   - ChannelOutboundAdapter requires mandatory deliveryMode field
 //   - ChannelStreamingAdapter has no deliverDelta — only optional blockStreamingCoalesceDefaults
 //   - ChannelMessagingAdapter has no deliver method — it's purely a normalisation adapter
-//   - Message delivery out to UDS is done from the gateway layer (Task 9), not here.
+//
+// Task 9 findings — real inbound dispatch (case c):
+//   The OpenClaw SDK does NOT expose a deliverInbound()/gatewayInbound() push API.
+//   Instead, inbound messages are dispatched through the reply pipeline via:
+//     core.channel.routing.resolveAgentRoute(...)      → sessionKey / agentId
+//     core.channel.reply.finalizeInboundContext(...)   → FinalizedMsgContext
+//     core.channel.reply.createReplyDispatcherWithTyping({ deliver }) → dispatcher
+//     core.channel.reply.withReplyDispatcher + dispatchReplyFromConfig
+//   This is the same pattern used by the matrix channel (see
+//   ~/git/openclaw/extensions/matrix/src/matrix/monitor/handler.ts:658).
+//   Both `core` (api.runtime) and `cfg` (api.config) are accessible via getMdeditorRuntime().
 import type {
   ChannelPlugin,
   ChannelConfigAdapter,
@@ -25,6 +35,7 @@ import {
   sendToHost,
   getSessionPool,
   setHostFrameHandler,
+  getMdeditorRuntime,
 } from "./runtime.js";
 
 interface ResolvedAccount {
@@ -126,15 +137,94 @@ function onHostFrame(f: Frame): void {
     case "user.message":
       {
         const sid = (f.session as string | undefined) ?? getOrCreateDefaultSession();
+        const text = (f.text as string | undefined) ?? "";
         const msgId = "m-" + Date.now().toString(36);
-        getSessionPool().append(sid, {
-          id: msgId,
-          role: "user",
-          text: (f.text as string | undefined) ?? "",
-        });
-        // Real call: getMdeditorRuntime().runtime.inboundUserMessage(...)
-        // Deferred to Task 9 — consult ~/git/openclaw/src/plugin-sdk/index.ts for the live API.
-        // The session pool path keeps the channel testable without the runtime.
+        getSessionPool().append(sid, { id: msgId, role: "user", text });
+
+        // Dispatch into the OpenClaw agent pipeline.
+        // Pattern: core.channel.reply.createReplyDispatcherWithTyping + withReplyDispatcher
+        //          + dispatchReplyFromConfig  (same as matrix channel handler.ts:658).
+        // core  = api.runtime  (PluginRuntime  — ~/git/openclaw/src/plugins/runtime/types.ts)
+        // cfg   = api.config   (OpenClawConfig — full config passed at plugin registration)
+        void (async () => {
+          try {
+            const api = getMdeditorRuntime();
+            const core = api.runtime;
+            const cfg = api.config;
+
+            const route = core.channel.routing.resolveAgentRoute({
+              cfg,
+              channel: "mdeditor",
+              accountId: "default",
+              peer: { kind: "direct", id: sid },
+            });
+
+            const ctxPayload = core.channel.reply.finalizeInboundContext({
+              Body: text,
+              BodyForAgent: text,
+              RawBody: text,
+              CommandBody: text,
+              From: `mdeditor:${sid}`,
+              To: `session:${sid}`,
+              SessionKey: route.sessionKey,
+              AccountId: route.accountId,
+              ChatType: "direct" as const,
+              Provider: "mdeditor" as const,
+              Surface: "mdeditor" as const,
+              MessageSid: msgId,
+            });
+
+            const { dispatcher, replyOptions, markDispatchIdle } =
+              core.channel.reply.createReplyDispatcherWithTyping({
+                deliver: async (payload) => {
+                  const replyText = payload.text ?? "";
+                  const replyMsgId = "a-" + Date.now().toString(36);
+                  getSessionPool().append(sid, {
+                    id: replyMsgId,
+                    role: "agent",
+                    text: replyText,
+                  });
+                  sendToHost({
+                    v: 1,
+                    type: "agent.message.end",
+                    session: sid,
+                    msg_id: replyMsgId,
+                    text: replyText,
+                  });
+                },
+                onError: (err) => {
+                  // Surface errors back to M↓ host as an error frame.
+                  sendToHost({
+                    v: 1,
+                    type: "error",
+                    code: "dispatch_error",
+                    message: String(err),
+                  });
+                },
+              });
+
+            await core.channel.reply.withReplyDispatcher({
+              dispatcher,
+              onSettled: () => {
+                markDispatchIdle();
+              },
+              run: () =>
+                core.channel.reply.dispatchReplyFromConfig({
+                  ctx: ctxPayload,
+                  cfg,
+                  dispatcher,
+                  replyOptions,
+                }),
+            });
+          } catch (err) {
+            sendToHost({
+              v: 1,
+              type: "error",
+              code: "dispatch_error",
+              message: String(err),
+            });
+          }
+        })();
       }
       break;
 
