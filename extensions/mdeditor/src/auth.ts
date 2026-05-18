@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Frame } from "./protocol.js";
 
 export function signFrame(body: string, token: string): string {
   return createHmac("sha256", token).update(body, "utf8").digest("hex");
@@ -18,13 +19,11 @@ export function generateAccessToken(): string {
   return randomBytes(32).toString("hex");
 }
 
-import type { Frame } from "./protocol.js";
-
 export function wrapForWire(frame: Frame, token: string): string {
-  // canonical: serialise without mac, sign, then re-serialise with mac
-  const body = JSON.stringify(frame);
+  const { mac: _discard, ...frameWithoutMac } = frame as Record<string, unknown>;
+  const body = JSON.stringify(frameWithoutMac);
   const mac = signFrame(body, token);
-  return JSON.stringify({ ...frame, mac });
+  return JSON.stringify({ ...frameWithoutMac, mac });
 }
 
 export function unwrapFromWire(line: string, token: string): Frame {

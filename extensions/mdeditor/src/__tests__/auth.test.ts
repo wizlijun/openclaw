@@ -6,6 +6,7 @@ import {
   wrapForWire,
   unwrapFromWire,
 } from "../auth.js";
+import type { Frame } from "../protocol.js";
 
 describe("auth", () => {
   const token = "test-token-32-bytes-of-entropy-x";
@@ -49,5 +50,25 @@ describe("wire envelope", () => {
     const obj = JSON.parse(wrapped);
     obj.mac = "0".repeat(64);
     expect(() => unwrapFromWire(JSON.stringify(obj), token)).toThrow(/mac/i);
+  });
+
+  it("strips any pre-existing mac before signing", () => {
+    const token = "y".repeat(64);
+    // A frame that happens to carry a mac field — wrapForWire must ignore it.
+    const wrapped = wrapForWire(
+      { v: 1, type: "hello", mac: "stale-value-not-real" } as Frame,
+      token,
+    );
+    // Unwrap must succeed and produce a frame without the stale mac.
+    const got = unwrapFromWire(wrapped, token);
+    expect((got as Record<string, unknown>).mac).toBeUndefined();
+    expect(got.type).toBe("hello");
+  });
+
+  it("rejects an all-zero mac of correct length", () => {
+    // Ensure verifyFrame doesn't pass a syntactically-valid-but-wrong mac.
+    const token = "z".repeat(64);
+    const body = JSON.stringify({ v: 1, type: "hello" });
+    expect(verifyFrame(body, "0".repeat(64), token)).toBe(false);
   });
 });
