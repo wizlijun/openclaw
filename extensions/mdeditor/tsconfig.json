@@ -1,15 +1,7 @@
 {
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "declaration": false,
-    "rootDir": ".",
-    "outDir": "dist",
-    "types": ["node"]
+    "declaration": false
   },
   "include": ["index.ts", "src/**/*.ts"]
 }
