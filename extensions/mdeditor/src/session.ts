@@ -36,6 +36,7 @@ export class SessionPool {
     return s;
   }
 
+  // No-op if sessionId is unknown — session may have been evicted or never created.
   append(sessionId: string, msg: PoolMessage): void {
     const arr = this.msgs.get(sessionId);
     if (!arr) return;
@@ -48,9 +49,10 @@ export class SessionPool {
     return [...(this.msgs.get(sessionId) ?? [])];
   }
 
+  // Returns messages STRICTLY after afterMsgId. Returns empty if afterMsgId is unknown (stale cursor) — caller should fall back to messages() if they want full replay.
   messagesAfter(sessionId: string, afterMsgId: string): PoolMessage[] {
     const arr = this.msgs.get(sessionId) ?? [];
     const idx = arr.findIndex((m) => m.id === afterMsgId);
-    return idx < 0 ? [...arr] : arr.slice(idx + 1);
+    return idx < 0 ? [] : arr.slice(idx + 1);
   }
 }

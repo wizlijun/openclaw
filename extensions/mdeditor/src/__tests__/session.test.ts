@@ -28,4 +28,11 @@ describe("SessionPool", () => {
     const pool = new SessionPool();
     expect(pool.messages("nonexistent")).toEqual([]);
   });
+
+  it("returns empty for messagesAfter with unknown afterMsgId", () => {
+    const pool = new SessionPool();
+    const s = pool.create();
+    pool.append(s.id, { id: "m1", role: "user", text: "hi" });
+    expect(pool.messagesAfter(s.id, "nonexistent-id")).toEqual([]);
+  });
 });
