@@ -1,5 +1,5 @@
-import { chmodSync, unlinkSync, existsSync } from "node:fs";
 // src/uds-server.ts
+import { chmodSync, unlinkSync, existsSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { unwrapFromWire } from "./auth.js";
 import { LineSplitter, type Frame } from "./protocol.js";
@@ -54,11 +54,6 @@ export class UdsServer {
         /* ignore */
       }
     }
-  }
-
-  send(frame: Frame): void {
-    if (!this.current) return;
-    this.current.write(JSON.stringify(frame) + "\n");
   }
 
   sendWrappedLine(line: string): void {
