@@ -87,12 +87,7 @@ const outbound: ChannelOutboundAdapter = {
 // ---------------------------------------------------------------------------
 // ChannelStatusAdapter — minimal, no-op for MVP.
 // ---------------------------------------------------------------------------
-const status: ChannelStatusAdapter<ResolvedAccount> = {
-  buildAccountSnapshot: ({ account }): { accountId: string; configured: boolean } => ({
-    accountId: account.accountId,
-    configured: true,
-  }),
-};
+const status: ChannelStatusAdapter<ResolvedAccount> = {};
 
 // ---------------------------------------------------------------------------
 // ChannelPlugin export
